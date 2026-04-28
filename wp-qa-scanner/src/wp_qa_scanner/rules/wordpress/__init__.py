@@ -1,0 +1,1 @@
+"""WordPress-specific QA rules."""

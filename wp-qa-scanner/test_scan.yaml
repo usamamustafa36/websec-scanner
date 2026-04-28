@@ -1,0 +1,38 @@
+# Scan configuration for WordPress.org
+target_url: "https://developer.wordpress.org"
+
+pages:
+  - "/"
+
+timeout_ms: 60000
+wait_for_idle_ms: 3000
+
+viewport:
+  width: 1920
+  height: 1080
+
+mobile_viewport:
+  width: 375
+  height: 812
+
+check_mobile: false
+headless: true
+debug: false
+
+auth:
+  enabled: false
+
+rules:
+  enabled:
+    - "WP001"
+    - "WP008"
+    - "WP011"
+  disabled: []
+  severity_threshold: "INFO"
+
+output:
+  directory: "./wp-qa-reports"
+  formats:
+    - json
+    - html
+  include_evidence: true

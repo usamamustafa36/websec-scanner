@@ -1,0 +1,660 @@
+"""
+HTML report exporter with evidence thumbnails.
+
+Generates professional HTML report with clickable screenshot links.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from wp_qa_scanner.models import ScanResult, Evidence
+
+
+# Schema version for report
+REPORT_VERSION = "1.1.0"
+
+
+class HTMLExporter:
+    """
+    Export scan results to professional HTML report.
+
+    Creates a styled, standalone HTML report with executive summary,
+    issue cards, and clickable evidence links (not base64 embedded).
+    """
+
+    def __init__(self, output_dir: Path):
+        """
+        Initialize HTML exporter.
+
+        Args:
+            output_dir: Directory to write HTML files
+        """
+        self.output_dir = Path(output_dir)
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+
+    def export(self, result: ScanResult, filename: str | None = None) -> Path:
+        """
+        Export scan result to HTML file.
+
+        Args:
+            result: ScanResult to export
+            filename: Optional custom filename (without extension)
+
+        Returns:
+            Path to the exported HTML file
+        """
+        if not filename:
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            filename = f"wp-qa-report_{result.run_id}_{timestamp}"
+
+        filepath = self.output_dir / f"{filename}.html"
+
+        html_content = self._generate_html(result)
+
+        with open(filepath, "w", encoding="utf-8") as f:
+            f.write(html_content)
+
+        return filepath
+
+    def _generate_html(self, result: ScanResult) -> str:
+        """Generate the full HTML report."""
+        return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WordPress QA Scan Report - {result.run_id}</title>
+    <style>
+        {self._get_styles()}
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🔍 WordPress QA Scan Report</h1>
+            <div class="meta">
+                <span class="run-id">Run ID: {result.run_id}</span>
+                <span class="timestamp">{result.timestamp.strftime('%Y-%m-%d %H:%M:%S UTC')}</span>
+                <span class="version">Schema v{REPORT_VERSION}</span>
+            </div>
+            <div class="target">
+                <strong>Target:</strong> <a href="{result.target_url}">{result.target_url}</a>
+            </div>
+        </header>
+
+        <section class="summary">
+            <h2>Executive Summary</h2>
+            <div class="stats-grid">
+                <div class="stat-card total">
+                    <div class="stat-number">{result.summary.total_issues}</div>
+                    <div class="stat-label">Total Issues</div>
+                </div>
+                <div class="stat-card critical">
+                    <div class="stat-number">{result.summary.by_severity.get('CRITICAL', 0)}</div>
+                    <div class="stat-label">Critical</div>
+                </div>
+                <div class="stat-card high">
+                    <div class="stat-number">{result.summary.by_severity.get('HIGH', 0)}</div>
+                    <div class="stat-label">High</div>
+                </div>
+                <div class="stat-card medium">
+                    <div class="stat-number">{result.summary.by_severity.get('MEDIUM', 0)}</div>
+                    <div class="stat-label">Medium</div>
+                </div>
+                <div class="stat-card low">
+                    <div class="stat-number">{result.summary.by_severity.get('LOW', 0)}</div>
+                    <div class="stat-label">Low</div>
+                </div>
+            </div>
+            <div class="scan-info">
+                <p><strong>Pages Scanned:</strong> {result.summary.pages_scanned}</p>
+                <p><strong>Pages with Issues:</strong> {result.summary.pages_with_issues}</p>
+                <p><strong>Scan Duration:</strong> {result.duration_ms / 1000:.2f}s</p>
+                <p><strong>Rules Executed:</strong> {len(result.rules_executed)}</p>
+            </div>
+        </section>
+
+        <section class="issues">
+            <h2>Issues Found</h2>
+            {self._generate_issues_html(result)}
+        </section>
+
+        <section class="rules-summary">
+            <h2>Issues by Rule</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Rule ID</th>
+                        <th>Count</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {''.join(f'<tr><td>{rule}</td><td>{count}</td></tr>' 
+                             for rule, count in sorted(result.summary.by_rule.items()))}
+                </tbody>
+            </table>
+        </section>
+
+        <footer>
+            <p>Generated by <strong>WordPress QA Scanner</strong> v1.1.0</p>
+            <p>Config Hash: {result.config_hash} | Report Schema: {REPORT_VERSION}</p>
+        </footer>
+    </div>
+
+    <script>
+        {self._get_scripts()}
+    </script>
+</body>
+</html>"""
+
+    def _generate_issues_html(self, result: ScanResult) -> str:
+        """Generate HTML for all issues with evidence links."""
+        if not result.issues:
+            return '<p class="no-issues">✅ No issues found!</p>'
+
+        # Sort issues by severity (critical first)
+        sorted_issues = sorted(
+            result.issues,
+            key=lambda i: i.severity.numeric_value,
+            reverse=True,
+        )
+
+        issues_html = []
+        for issue in sorted_issues:
+            severity_class = issue.severity.value.lower()
+            evidence_html = self._generate_evidence_html(issue.evidence)
+            
+            issues_html.append(f"""
+            <div class="issue-card {severity_class}" id="{issue.issue_id}">
+                <div class="issue-header">
+                    <span class="severity-badge {severity_class}">{issue.severity.value}</span>
+                    <span class="rule-id">{issue.rule_id}</span>
+                    <span class="rule-name">{issue.rule_name}</span>
+                    <span class="issue-id">{issue.issue_id}</span>
+                </div>
+                <div class="issue-body">
+                    <p class="description">{issue.description}</p>
+                    <div class="details">
+                        <p><strong>URL:</strong> <a href="{issue.affected_url}">{issue.affected_url}</a></p>
+                        {f'<p><strong>Selector:</strong> <code>{issue.affected_selector}</code></p>' if issue.affected_selector else ''}
+                        <p><strong>Viewport:</strong> {issue.viewport}</p>
+                        <p><strong>Category:</strong> {issue.category.value}</p>
+                    </div>
+                    <details class="technical">
+                        <summary>Technical Details</summary>
+                        <p><strong>Detection Method:</strong> {issue.detection_method}</p>
+                        {f'<pre>{issue.technical_details}</pre>' if issue.technical_details else ''}
+                    </details>
+                    <div class="remediation">
+                        <strong>📋 Remediation:</strong>
+                        <pre>{issue.remediation_hint}</pre>
+                    </div>
+                    {evidence_html}
+                </div>
+            </div>
+            """)
+
+        return "\n".join(issues_html)
+
+    def _generate_evidence_html(self, evidence: Evidence | None) -> str:
+        """Generate HTML for evidence section with clickable links."""
+        if not evidence:
+            return '<div class="evidence empty"><em>No evidence captured</em></div>'
+        
+        if evidence.evidence_error:
+            return f'<div class="evidence error"><em>Evidence error: {evidence.evidence_error}</em></div>'
+        
+        links = []
+        
+        # Screenshot link with thumbnail
+        if evidence.screenshot_path:
+            links.append(f'''
+                <div class="evidence-item">
+                    <strong>📸 Screenshot:</strong>
+                    <a href="{evidence.screenshot_path}" target="_blank" class="evidence-link screenshot-link">
+                        <img src="{evidence.screenshot_path}" alt="Issue Screenshot" class="thumbnail" 
+                             onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';">
+                        <span style="display:none;">View Screenshot</span>
+                    </a>
+                </div>
+            ''')
+        
+        # Highlight screenshot link
+        if evidence.highlight_screenshot_path:
+            count_text = f" ({evidence.highlighted_elements_count} elements)" if evidence.highlighted_elements_count else ""
+            links.append(f'''
+                <div class="evidence-item">
+                    <strong>🎯 Highlighted Screenshot{count_text}:</strong>
+                    <a href="{evidence.highlight_screenshot_path}" target="_blank" class="evidence-link highlight-link">
+                        <img src="{evidence.highlight_screenshot_path}" alt="Highlighted Elements" class="thumbnail"
+                             onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';">
+                        <span style="display:none;">View Highlighted</span>
+                    </a>
+                </div>
+            ''')
+        
+        # Other evidence links
+        if evidence.dom_snapshot_path:
+            links.append(f'''
+                <div class="evidence-item">
+                    <strong>📄 DOM Snapshot:</strong>
+                    <a href="{evidence.dom_snapshot_path}" target="_blank" class="evidence-link">View DOM</a>
+                </div>
+            ''')
+        
+        if evidence.console_logs_path:
+            links.append(f'''
+                <div class="evidence-item">
+                    <strong>📋 Console Logs:</strong>
+                    <a href="{evidence.console_logs_path}" target="_blank" class="evidence-link">View Logs</a>
+                </div>
+            ''')
+        
+        if evidence.network_logs_path:
+            links.append(f'''
+                <div class="evidence-item">
+                    <strong>🌐 Network Logs:</strong>
+                    <a href="{evidence.network_logs_path}" target="_blank" class="evidence-link">View Network</a>
+                </div>
+            ''')
+        
+        # Affected HTML snippet
+        if evidence.affected_html:
+            escaped_html = evidence.affected_html.replace('<', '&lt;').replace('>', '&gt;')
+            links.append(f'''
+                <div class="evidence-item">
+                    <strong>💻 Affected HTML:</strong>
+                    <pre class="affected-html">{escaped_html[:500]}{'...' if len(evidence.affected_html) > 500 else ''}</pre>
+                </div>
+            ''')
+        
+        if not links:
+            return '<div class="evidence empty"><em>No evidence files available</em></div>'
+        
+        return f'''
+            <details class="evidence">
+                <summary>📁 Evidence ({len([l for l in links if 'Screenshot' in l or 'Highlighted' in l])} screenshots)</summary>
+                <div class="evidence-grid">
+                    {''.join(links)}
+                </div>
+            </details>
+        '''
+
+    def _get_styles(self) -> str:
+        """Get CSS styles for the report."""
+        return """
+        :root {
+            --color-critical: #dc2626;
+            --color-high: #ea580c;
+            --color-medium: #ca8a04;
+            --color-low: #16a34a;
+            --color-info: #2563eb;
+            --bg-dark: #1f2937;
+            --bg-light: #f9fafb;
+            --text-primary: #111827;
+            --text-secondary: #6b7280;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            line-height: 1.6;
+            color: var(--text-primary);
+            background: var(--bg-light);
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+
+        header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 2rem;
+            border-radius: 12px;
+            margin-bottom: 2rem;
+        }
+
+        header h1 {
+            font-size: 2rem;
+            margin-bottom: 1rem;
+        }
+
+        .meta {
+            display: flex;
+            gap: 1rem;
+            font-size: 0.9rem;
+            opacity: 0.9;
+            flex-wrap: wrap;
+        }
+
+        .target {
+            margin-top: 1rem;
+        }
+
+        .target a {
+            color: white;
+        }
+
+        section {
+            background: white;
+            border-radius: 12px;
+            padding: 1.5rem;
+            margin-bottom: 1.5rem;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+        }
+
+        h2 {
+            font-size: 1.5rem;
+            margin-bottom: 1rem;
+            color: var(--bg-dark);
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .stat-card {
+            text-align: center;
+            padding: 1rem;
+            border-radius: 8px;
+            background: var(--bg-light);
+        }
+
+        .stat-card.total { border-left: 4px solid var(--bg-dark); }
+        .stat-card.critical { border-left: 4px solid var(--color-critical); }
+        .stat-card.high { border-left: 4px solid var(--color-high); }
+        .stat-card.medium { border-left: 4px solid var(--color-medium); }
+        .stat-card.low { border-left: 4px solid var(--color-low); }
+
+        .stat-number {
+            font-size: 2rem;
+            font-weight: bold;
+        }
+
+        .stat-label {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+        }
+
+        .issue-card {
+            border: 1px solid #e5e7eb;
+            border-radius: 8px;
+            margin-bottom: 1rem;
+            overflow: hidden;
+        }
+
+        .issue-card.critical { border-left: 4px solid var(--color-critical); }
+        .issue-card.high { border-left: 4px solid var(--color-high); }
+        .issue-card.medium { border-left: 4px solid var(--color-medium); }
+        .issue-card.low { border-left: 4px solid var(--color-low); }
+        .issue-card.info { border-left: 4px solid var(--color-info); }
+
+        .issue-header {
+            background: var(--bg-light);
+            padding: 0.75rem 1rem;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+        }
+
+        .severity-badge {
+            padding: 0.25rem 0.5rem;
+            border-radius: 4px;
+            font-size: 0.75rem;
+            font-weight: bold;
+            color: white;
+        }
+
+        .severity-badge.critical { background: var(--color-critical); }
+        .severity-badge.high { background: var(--color-high); }
+        .severity-badge.medium { background: var(--color-medium); }
+        .severity-badge.low { background: var(--color-low); }
+        .severity-badge.info { background: var(--color-info); }
+
+        .rule-id {
+            font-family: monospace;
+            background: #e5e7eb;
+            padding: 0.25rem 0.5rem;
+            border-radius: 4px;
+        }
+
+        .rule-name {
+            font-weight: 500;
+        }
+
+        .issue-id {
+            font-family: monospace;
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+            margin-left: auto;
+        }
+
+        .issue-body {
+            padding: 1rem;
+        }
+
+        .description {
+            margin-bottom: 1rem;
+            font-size: 1.05rem;
+        }
+
+        .details {
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+            margin-bottom: 1rem;
+        }
+
+        .details p {
+            margin-bottom: 0.25rem;
+        }
+
+        details.technical {
+            margin-bottom: 1rem;
+        }
+
+        details summary {
+            cursor: pointer;
+            font-weight: 500;
+            margin-bottom: 0.5rem;
+        }
+
+        pre {
+            background: var(--bg-light);
+            padding: 1rem;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 0.85rem;
+            white-space: pre-wrap;
+        }
+
+        .remediation {
+            background: #ecfdf5;
+            padding: 1rem;
+            border-radius: 8px;
+            border: 1px solid #a7f3d0;
+            margin-bottom: 1rem;
+        }
+
+        .remediation strong {
+            display: block;
+            margin-bottom: 0.5rem;
+        }
+
+        /* Evidence styles */
+        .evidence {
+            background: #f0f9ff;
+            padding: 1rem;
+            border-radius: 8px;
+            border: 1px solid #bae6fd;
+        }
+
+        .evidence.empty, .evidence.error {
+            background: #fef3c7;
+            border-color: #fcd34d;
+        }
+
+        .evidence summary {
+            cursor: pointer;
+            font-weight: 500;
+            color: var(--color-info);
+        }
+
+        .evidence-grid {
+            display: grid;
+            gap: 1rem;
+            margin-top: 1rem;
+        }
+
+        .evidence-item {
+            padding: 0.5rem;
+            background: white;
+            border-radius: 4px;
+        }
+
+        .evidence-link {
+            color: var(--color-info);
+            text-decoration: none;
+        }
+
+        .evidence-link:hover {
+            text-decoration: underline;
+        }
+
+        .thumbnail {
+            max-width: 300px;
+            max-height: 200px;
+            border: 1px solid #e5e7eb;
+            border-radius: 4px;
+            margin-top: 0.5rem;
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+
+        .thumbnail:hover {
+            transform: scale(1.05);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+        }
+
+        .affected-html {
+            max-height: 150px;
+            overflow-y: auto;
+            font-size: 0.8rem;
+        }
+
+        code {
+            background: #e5e7eb;
+            padding: 0.125rem 0.25rem;
+            border-radius: 2px;
+            font-size: 0.85rem;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th, td {
+            padding: 0.75rem;
+            text-align: left;
+            border-bottom: 1px solid #e5e7eb;
+        }
+
+        th {
+            background: var(--bg-light);
+            font-weight: 600;
+        }
+
+        footer {
+            text-align: center;
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+            padding: 2rem;
+        }
+
+        .no-issues {
+            text-align: center;
+            padding: 3rem;
+            color: var(--color-low);
+            font-size: 1.25rem;
+        }
+
+        a {
+            color: var(--color-info);
+            text-decoration: none;
+        }
+
+        a:hover {
+            text-decoration: underline;
+        }
+
+        @media (max-width: 768px) {
+            .container {
+                padding: 1rem;
+            }
+
+            .stats-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .issue-header {
+                flex-wrap: wrap;
+            }
+            
+            .thumbnail {
+                max-width: 100%;
+            }
+        }
+        """
+
+    def _get_scripts(self) -> str:
+        """Get JavaScript for the report."""
+        return """
+        // Lightbox functionality for screenshots
+        document.querySelectorAll('.thumbnail').forEach(img => {
+            img.addEventListener('click', (e) => {
+                e.preventDefault();
+                const overlay = document.createElement('div');
+                overlay.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.9);z-index:9999;display:flex;align-items:center;justify-content:center;cursor:pointer;';
+                
+                const fullImg = document.createElement('img');
+                fullImg.src = img.src;
+                fullImg.style.cssText = 'max-width:95%;max-height:95%;object-fit:contain;border-radius:8px;';
+                
+                overlay.appendChild(fullImg);
+                document.body.appendChild(overlay);
+                
+                overlay.addEventListener('click', () => overlay.remove());
+            });
+        });
+
+        // Toggle all evidence sections
+        document.querySelectorAll('.evidence summary').forEach(summary => {
+            summary.addEventListener('dblclick', (e) => {
+                const isOpen = summary.parentElement.open;
+                document.querySelectorAll('.evidence').forEach(details => {
+                    details.open = !isOpen;
+                });
+            });
+        });
+        """
+
+
+def export_html(result: ScanResult, output_dir: Path) -> Path:
+    """Convenience function to export HTML."""
+    exporter = HTMLExporter(output_dir)
+    return exporter.export(result)

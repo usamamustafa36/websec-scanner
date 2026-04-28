@@ -1,0 +1,37 @@
+# Scan configuration for temp.abdullahhh.com
+# This site has a persistent preloader, so we need longer wait times
+target_url: "https://temp.abdullahhh.com"
+
+pages:
+  - "/"
+
+timeout_ms: 60000
+wait_for_idle_ms: 10000  # Maximum allowed wait
+
+viewport:
+  width: 1920
+  height: 1080
+
+mobile_viewport:
+  width: 375
+  height: 812
+
+check_mobile: true
+headless: true
+debug: false
+
+auth:
+  enabled: false
+
+rules:
+  enabled:
+    - "*"
+  disabled: []
+  severity_threshold: "INFO"
+
+output:
+  directory: "./wp-qa-reports"
+  formats:
+    - json
+    - html
+  include_evidence: true

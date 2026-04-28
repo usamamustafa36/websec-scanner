@@ -1,0 +1,42 @@
+[
+  {
+    "test": "Login",
+    "status": "PASS"
+  },
+  {
+    "test": "Feature Discovery",
+    "status": "PASS",
+    "features_count": 0
+  },
+  {
+    "test": "Page Content",
+    "status": "PASS",
+    "keywords": [
+      "document",
+      "upload",
+      "file",
+      "folder",
+      "user",
+      "admin",
+      "dashboard",
+      "settings"
+    ]
+  },
+  {
+    "test": "Form Elements",
+    "status": "PASS",
+    "forms": 3,
+    "inputs": 3,
+    "buttons": 6
+  },
+  {
+    "test": "Security Headers",
+    "status": "PASS",
+    "headers": {
+      "X-Frame-Options": "SAMEORIGIN",
+      "X-Content-Type-Options": "nosniff",
+      "Strict-Transport-Security": "MISSING",
+      "Content-Security-Policy": "MISSING"
+    }
+  }
+]

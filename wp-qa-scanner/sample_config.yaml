@@ -1,0 +1,78 @@
+# WordPress QA Scanner - Sample Configuration
+# ============================================
+# Copy this file and customize for your WordPress site.
+
+# Target WordPress site URL
+target_url: "https://your-wordpress-site.com"
+
+# Pages to scan (relative to target_url)
+pages:
+  - "/"
+  - "/about/"
+  - "/contact/"
+  - "/blog/"
+  # Add more pages as needed
+
+# Timeouts
+timeout_ms: 30000
+wait_for_idle_ms: 2000
+
+# Viewport settings
+viewport:
+  width: 1920
+  height: 1080
+
+mobile_viewport:
+  width: 375
+  height: 812
+
+# Enable mobile viewport testing
+check_mobile: true
+
+# Browser settings
+headless: true
+debug: false
+
+# Optional: Custom user agent
+# user_agent: "Mozilla/5.0 (compatible; WPQAScanner/1.0)"
+
+# WordPress Authentication (optional)
+# Enable to scan authenticated pages or check admin bar issues
+auth:
+  enabled: false
+  wp_admin_url: "/wp-login.php"
+  username: ""  # Or use WP_QA_USERNAME env var
+  password: ""  # Or use WP_QA_PASSWORD env var
+  login_selectors:
+    username_field: "#user_login"
+    password_field: "#user_pass"
+    submit_button: "#wp-submit"
+    login_success_indicator: "#wpadminbar"
+
+# Rule configuration
+rules:
+  # Enable all rules by default, or specify specific rule IDs
+  enabled:
+    - "*"
+  
+  # Disable specific rules
+  disabled: []
+    # - "WP013"  # Disable unused fonts check
+  
+  # Minimum severity to report
+  # Options: INFO, LOW, MEDIUM, HIGH, CRITICAL
+  severity_threshold: "INFO"
+
+# Output configuration
+output:
+  directory: "./wp-qa-reports"
+  
+  # Report formats to generate
+  formats:
+    - json  # Machine-readable, versioned schema
+    - html  # Human-readable report
+    - csv   # Spreadsheet-compatible
+  
+  # Evidence capture
+  include_evidence: true
+  evidence_on_issue_only: false
